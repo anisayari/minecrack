@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { validSave, restoreVitals } from "./save-state.js";
 import { HexWorld } from "./world.js";
 import { ITEMS, getItem } from "./items.js";
 import { Inventory, BLOCKS, RECIPES } from "./inventory.js";
@@ -47,12 +48,7 @@ const safeSave = () => {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
     const d = JSON.parse(raw);
-    return d.version === 1 &&
-      typeof d.seed === "string" &&
-      d.player &&
-      d.inventory
-      ? d
-      : null;
+    return validSave(d) ? d : null;
   } catch {
     return null;
   }
@@ -604,7 +600,15 @@ class Minecrack {
       if(save){
         const previous=localStorage.getItem(SAVE_KEY);
         if(previous)localStorage.setItem(`${SAVE_KEY}-before-transfer`,previous);
-        this.started=true;this.save();this.pause('pause');
+        this.started = true;
+        const persisted = this.save();
+        this.pause(this.health <= 0 ? "death" : "pause");
+        if (!persisted) {
+          this.ui.notify("Partie ouverte en mémoire. Libérez de l’espace et sauvegardez avant de fermer.", {
+            tone: "danger",
+          });
+          return;
+        }
       }
       else this.pause('menu');
       this.ui.notify('Partie transférée. Cliquez pour capturer la souris et jouer.');
@@ -1221,18 +1225,15 @@ class Minecrack {
     }
   }
   load(d = safeSave()) {
-    if (!d || d.version!==1 || typeof d.seed!=='string' || !d.player || !d.inventory) return false;
+    if (!validSave(d)) return false;
     try {
       this.newGame(d.seed, d.mode);
       this.world.restore(d.world);
-      this.world.rebuild();
       this.inv.restore(d.inventory, legalIds);
       const number = (v, fallback) =>
         Number.isFinite(Number(v)) ? Number(v) : fallback;
       this.time = Math.max(0, number(d.time, 0));
-      this.health = THREE.MathUtils.clamp(number(d.health, 100), 1, 100);
-      this.hunger = THREE.MathUtils.clamp(number(d.hunger, 0), 0, 100);
-      this.air = 100;
+      Object.assign(this, restoreVitals(d));
       this.buffs = {
         impots: Math.min(this.time + 18, number(d.buffs?.impots, 0)),
         furry: !!d.buffs?.furry,

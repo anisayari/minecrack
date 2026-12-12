@@ -14,6 +14,8 @@ export const RECIPES = {
   furry: { cuir: 5 },
   lucky: { ore: 8, stone: 4 },
 };
+export const MAX_STACK = 999999;
+
 export class Inventory {
   constructor(creative = false) {
     this.counts = creative
@@ -41,15 +43,17 @@ export class Inventory {
     this.selected = 0;
   }
   add(id, n = 1) {
-    if (n <= 0) return;
-    this.counts[id] = (this.counts[id] || 0) + n;
+    if (typeof id !== "string" || !id || Object.hasOwn(Object.prototype, id) ||
+        !Number.isSafeInteger(n) || n <= 0) return;
+    this.counts[id] = Math.min(MAX_STACK, (this.counts[id] || 0) + n);
     if (!this.slots.includes(id)) {
       const i = this.slots.indexOf(null);
       if (i >= 0) this.slots[i] = id;
     }
   }
   remove(id, n = 1) {
-    if (!Number.isInteger(n) || n <= 0 || (this.counts[id] || 0) < n)
+    if (!Object.hasOwn(this.counts, id) ||
+        !Number.isInteger(n) || n <= 0 || this.counts[id] < n)
       return false;
     this.counts[id] -= n;
     return true;
@@ -63,6 +67,7 @@ export class Inventory {
     );
   }
   canCraft(id) {
+    if (!Object.hasOwn(RECIPES, id) || this.counts[id] >= MAX_STACK) return false;
     const recipe = RECIPES[id];
     return (
       !!recipe &&
@@ -83,16 +88,18 @@ export class Inventory {
     };
   }
   restore(data, allowed) {
-    if (!data || !data.counts || !Array.isArray(data.slots)) return false;
+    if (!data?.counts || typeof data.counts !== "object" ||
+        Array.isArray(data.counts) || !Array.isArray(data.slots)) return false;
     const entries = Object.entries(data.counts).filter(
       ([id, n]) =>
-        allowed.has(id) && Number.isInteger(n) && n >= 0 && n <= 999999,
+        allowed.has(id) && Number.isInteger(n) && n >= 0 && n <= MAX_STACK,
     );
     this.counts = Object.fromEntries(entries);
     this.slots = Array.from({ length: 9 }, (_, i) =>
       allowed.has(data.slots[i]) ? data.slots[i] : null,
     );
-    this.selected = Math.max(0, Math.min(8, Number(data.selected) || 0));
+    this.selected = Number.isInteger(data.selected)
+      ? Math.max(0, Math.min(8, data.selected)) : 0;
     return true;
   }
 }

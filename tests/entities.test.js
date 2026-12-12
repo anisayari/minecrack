@@ -388,3 +388,55 @@ test("a terrain explosion can remove a reactor support without the reactor itsel
   entities.clear();
   game.world.dispose();
 });
+
+test("dropped B2 stacks survive a save but active flights do not", () => {
+  const { game, entities } = fixture();
+  entities.spawn("b2", new THREE.Vector3(0, 25, 0));
+  entities.drop("b2", new THREE.Vector3(2, 1, 0), 4);
+  const saved = entities.serialize();
+  assert.equal(saved.length, 1);
+  entities.restore(saved);
+  assert.equal(entities.all.length, 1);
+  assert.equal(entities.all[0].pickup, true);
+  assert.equal(entities.all[0].item, "b2");
+  assert.equal(entities.all[0].count, 4);
+  entities.clear();
+  game.world.dispose();
+});
+
+test("corrupt entities do not break later drops or inject inventory entries", () => {
+  const { game, entities } = fixture();
+  entities.restore([
+    null,
+    { kind: "friend", position: [1, 2] },
+    { kind: "b2", position: [1, 2, 3] },
+    { kind: "friend", position: [1, 2, 3], inventory: { ore: 3, wood: -2, cuir: 1.5, unknown: 9 } },
+    { kind: "cuir", item: "unknown", position: [1, 2, 3], pickup: true },
+  ]);
+  assert.equal(entities.all.length, 2);
+  assert.deepEqual(entities.all[0].inventory, { ore: 3 });
+  assert.equal(entities.all[1].item, "cuir");
+  const saved = entities.serialize();
+  entities.all[0].inventory.ore++;
+  assert.equal(saved[0].inventory.ore, 3);
+  entities.clear();
+  game.world.dispose();
+});
+
+test("a full inventory leaves the rest of a dropped stack available after a save", () => {
+  const { game, entities } = fixture();
+  game.player.position.set(0, 1, 0);
+  game.inv.add("stone", 999998);
+  entities.drop("stone", new THREE.Vector3(0, 1.65, 0), 3);
+  entities.update(0.5);
+  assert.equal(game.inv.counts.stone, 999999);
+  assert.equal(entities.all[0].count, 2);
+  entities.restore(entities.serialize());
+  entities.update(0.1);
+  assert.equal(entities.all[0].count, 2);
+  game.inv.remove("stone", 2);
+  entities.update(0.1);
+  assert.equal(game.inv.counts.stone, 999999);
+  assert.equal(entities.all.length, 0);
+  game.world.dispose();
+});

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { createItemModel, getItem } from "./items.js";
 import { animateGnome, animateHumanoid, animateRadio } from "./animation-rig.js";
-import { BLOCKS } from "./inventory.js";
+import { BLOCKS, MAX_STACK } from "./inventory.js";
 import { createHexBlockGeometry } from "./world.js";
 const NEIGHBORS = [
   [1, 0],
@@ -399,7 +399,8 @@ export class Entities {
         if (e.item === "radio") animateRadio(e.model, e.age);
         const d = pos.distanceTo(p.clone().add(new THREE.Vector3(0, 0.65, 0)));
         const delay = Number.isFinite(e.pickupDelay) ? Math.max(0, e.pickupDelay) : 0.35;
-        const canPickup = e.age >= delay;
+        const space = MAX_STACK - (g.inv.counts[e.item] || 0);
+        const canPickup = e.age >= delay && space > 0;
         if (d < 3 && canPickup) {
           e.anchor.lerp(
             p.clone().add(new THREE.Vector3(0, 0.7, 0)),
@@ -409,12 +410,14 @@ export class Entities {
           pos.y += Math.sin(e.age * 3) * 0.12;
         }
         if (d < 1.4 && canPickup) {
-          g.inv.add(e.item, e.count);
+          const taken = Math.min(e.count, space);
+          g.inv.add(e.item, taken);
           g.audio.play("eat");
-          g.ui.notify(`+${e.count} ${getItem(e.item)?.name || e.item}`, {
+          g.ui.notify(`+${taken} ${getItem(e.item)?.name || e.item}`, {
             icon: getItem(e.item)?.icon,
           });
-          this.remove(e);
+          e.count -= taken;
+          if (!e.count) this.remove(e);
         }
         continue;
       }
@@ -604,12 +607,12 @@ export class Entities {
   }
   serialize() {
     return this.all
-      .filter((e) => e.kind !== "b2")
+      .filter((e) => e.pickup || e.kind !== "b2")
       .map((e) => ({
         kind: e.kind,
         position: (e.pickup ? e.anchor : e.model.position).toArray(),
         health: e.health,
-        inventory: e.inventory,
+        inventory: { ...e.inventory },
         pickup: !!e.pickup,
         ...(e.pickup ? {
           item: e.item,
@@ -622,41 +625,31 @@ export class Entities {
     this.clear();
     if (!Array.isArray(data)) return;
     for (const d of data.slice(0, 160)) {
-      if (
-        !(d.pickup && (BLOCKS.has(d.kind) || d.kind === "pickaxe")) && ![
-          "hostile",
-          "friend",
-          "gnome",
-          "nucleaire",
-          "radio",
-          ...[
-            "chocolatine",
-            "cuir",
-            "poche",
-            "impots",
-            "journal",
-            "urssaf",
-            "b2",
-            "socialiste",
-            "cb12",
-            "zerator",
-            "megaphone",
-            "tgv",
-            "furry",
-          ],
-        ].includes(d.kind)
-      )
+      if (!Array.isArray(d?.position) || d.position.length !== 3 ||
+          !d.position.every(Number.isFinite)) continue;
+
+      // A dropped item and its operating counterpart are distinct states.
+      // In particular a B2 stack persists, while an active flight never does.
+      const pickup = d.pickup === true;
+      if (pickup) {
+        if (!BLOCKS.has(d.kind) && d.kind !== "pickaxe" && !getItem(d.kind)) continue;
+      } else if (!isWalker(d) && !supportedObjects.has(d.kind)) {
         continue;
-      if (!Array.isArray(d.position) || !d.position.every(Number.isFinite))
-        continue;
+      }
+
+      const inventory = {};
+      for (const id of resourceIds) {
+        const amount = d.inventory?.[id];
+        if (Number.isInteger(amount) && amount >= 0)
+          inventory[id] = Math.min(MAX_STACK, amount);
+      }
       this.spawn(d.kind, new THREE.Vector3(...d.position), {
         health: Math.max(1, Math.min(100, Number(d.health) || 30)),
-        inventory:
-          d.inventory && typeof d.inventory === "object" ? d.inventory : {},
-        pickup: !!d.pickup,
-        item: d.item,
+        inventory,
+        pickup,
+        item: pickup ? d.kind : undefined,
         count: Number.isInteger(d.count) && d.count > 0
-          ? Math.min(999999, d.count) : 1,
+          ? Math.min(MAX_STACK, d.count) : 1,
         pickupDelay: Number.isFinite(d.pickupDelay) ? Math.max(0, d.pickupDelay) : 0.35,
       });
     }

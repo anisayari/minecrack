@@ -38,3 +38,24 @@ test("consumption is atomic for insufficient stacks", () => {
   assert(i.remove("chocolatine"));
   assert.equal(i.counts.chocolatine, n - 1);
 });
+
+test("invalid amounts, inherited recipes and full stacks cannot consume materials", () => {
+  const inv = new Inventory();
+  for (const n of [NaN, Infinity, -4, 0, 1.2, "3"]) inv.add("wood", n);
+  assert.equal(inv.counts.wood, undefined);
+  assert.equal(inv.craft("constructor"), false);
+  inv.add("wood", 4);
+  inv.add("chocolatine", 1000000);
+  assert.equal(inv.counts.chocolatine, 999999);
+  assert.equal(inv.craft("chocolatine"), false);
+  assert.equal(inv.counts.wood, 4);
+});
+
+test("invalid save shapes leave the inventory intact and slots always use integer indices", () => {
+  const inv = new Inventory();
+  const saved = inv.serialize();
+  assert.equal(inv.restore({ counts: [], slots: [] }, new Set()), false);
+  assert.deepEqual(inv.serialize(), saved);
+  inv.restore({ ...saved, selected: 3.5 }, new Set(["pickaxe"]));
+  assert.equal(inv.active, "pickaxe");
+});

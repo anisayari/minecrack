@@ -19,3 +19,45 @@ export function restoreVitals(data) {
     air: meter(data.air),
   };
 }
+
+/** Keep the backup requirement across failed transfer writes and later retries. */
+export function createSaveWriter(key) {
+  const backupKey = `${key}-before-transfer`;
+  let backupPending = false;
+  return {
+    beginTransfer() {
+      backupPending = true;
+    },
+    write(storage, snapshot) {
+      const encoded = JSON.stringify(snapshot);
+      if (encoded === undefined) throw new TypeError("Expected a JSON snapshot");
+      if (!backupPending) {
+        storage.setItem(key, encoded);
+        return;
+      }
+
+      const previous = storage.getItem(key);
+      if (previous !== encoded) {
+        const backup = previous === null ? null : storage.getItem(backupKey);
+        const changed = previous !== null && previous !== backup;
+        if (changed) storage.setItem(backupKey, previous);
+        try {
+          storage.setItem(key, encoded);
+        } catch (error) {
+          // A failed Web Storage write leaves the primary untouched. Check
+          // both values for intervening edits before restoring the backup.
+          if (
+            changed &&
+            storage.getItem(key) === previous &&
+            storage.getItem(backupKey) === previous
+          ) {
+            if (backup === null) storage.removeItem(backupKey);
+            else storage.setItem(backupKey, backup);
+          }
+          throw error;
+        }
+      }
+      backupPending = false;
+    },
+  };
+}

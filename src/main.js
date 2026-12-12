@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { validSave, restoreVitals } from "./save-state.js";
+import { createSaveWriter, validSave, restoreVitals } from "./save-state.js";
 import { HexWorld } from "./world.js";
 import { ITEMS, getItem } from "./items.js";
 import { Inventory, BLOCKS, RECIPES } from "./inventory.js";
@@ -118,6 +118,7 @@ class Minecrack {
     this.mode = "survival";
     this.seed = "MINECRACK";
     this.started = false;
+    this.saveWriter = createSaveWriter(SAVE_KEY);
     this.paused = true;
     this.overlay = "menu";
     this.target = null;
@@ -598,8 +599,7 @@ class Minecrack {
       const {save}=await response.json();
       if(save && !this.load(save))throw new Error('Cette sauvegarde ne peut pas être transférée.');
       if(save){
-        const previous=localStorage.getItem(SAVE_KEY);
-        if(previous)localStorage.setItem(`${SAVE_KEY}-before-transfer`,previous);
+        this.saveWriter.beginTransfer();
         this.started = true;
         const persisted = this.save();
         this.pause(this.health <= 0 ? "death" : "pause");
@@ -1209,7 +1209,7 @@ class Minecrack {
   save(notify = false) {
     if (!this.started) return false;
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(this.saveData()));
+      this.saveWriter.write(localStorage, this.saveData());
       if (notify)
         this.ui.notify(
           "Monde, inventaire et objets sauvegardés sur cet appareil.",
